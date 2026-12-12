@@ -1,0 +1,3 @@
+cookies.env
+__pycache__/
+*.pyc
