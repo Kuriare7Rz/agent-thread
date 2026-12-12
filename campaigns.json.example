@@ -1,0 +1,43 @@
+{
+  "env_path": ".env",
+  "db_path": "state.db",
+  "browser_profile_dir": "./chrome_profile_main",
+  "headless": false,
+  "limits": {
+    "active_start_hour": 8,
+    "active_end_hour": 21,
+    "max_replies_per_cycle": 2,
+    "max_replies_per_day": 8,
+    "max_link_replies_per_day": 2,
+    "normal_replies_per_link": 3,
+    "min_gap_seconds": 420,
+    "max_gap_seconds": 1100,
+    "cooldown_hours_on_flag": 36
+  },
+  "campaigns": [
+    {
+      "name": "sandal-harian",
+      "search_queries": ["rekomendasi sandal empuk", "sandal buat jalan jauh"],
+      "intent_keywords": ["rekomendasi", "spill", "cari", "beli", "merek", "enak"],
+      "max_post_age_hours": 6,
+      "max_existing_replies": 15,
+      "blacklist_usernames": ["akun_sendiri"],
+      "normal_reply_templates": [
+        "{Kalau buat jalan jauh|Buat dipakai harian}, cari yang solnya EVA agak tebal kak biar tumit nggak cepat pegal.",
+        "{Ikut saranin|Coba cek} yang strap-nya nggak kaku kak, soalnya yang sering bikin lecet biasanya di bagian tali atasnya.",
+        "Yang paling ngaruh biasanya bobot sandalnya ringan dan solnya nggak licin pas hujan kak."
+      ],
+      "affiliate_reply_templates": [
+        "{Kalau nyari yang solnya empuk|Buat jalan jauh}, model kayak gini biasanya lebih aman di tumit kak, detail ukuran sama harganya bisa dicek di sini: https://domain-kamu.com/sandal-empuk",
+        "{Coba lirik yang ini kak|Yang ini sering direkomendasiin}, cek dulu review sama jumlah terjualnya biar yakin: https://domain-kamu.com/sandal-empuk"
+      ]
+    }
+  ],
+  "official_posts": [
+    {
+      "topic_tag": "Rekomendasi",
+      "main_text": "{Banyak yang nanya|Baru sadar} ternyata sandal harian yang enak buat jalan jauh itu kuncinya di bobot ringan + sol EVA yang nggak gampang kempes. Kalian biasanya tim sandal slip-on atau model strap?",
+      "affiliate_reply": "Buat yang lagi nyari, detail ukuran sama harganya aku taruh sini ya: https://domain-kamu.com/sandal-empuk"
+    }
+  ]
+}

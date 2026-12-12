@@ -65,3 +65,36 @@ Server bisa balas 200 untuk sukses dan gagal. Pembedanya isi respons.
   sini: post-search gagal berhari-hari bukan karena variables/cookie,
   tapi nama operasi yang salah (`RefetchableQuery` vs `WWWQuery`) —
   error generik yang sama untuk semua penyebab.
+
+## v2 — Hybrid 3-Lapis (12 Dec 2026)
+
+Audit eksternal atas v1 menemukan finishing yang bolong: template variables
+JSON literal (`true/false/null` -> NameError di repo publik), deteksi flag
+tidak mencakup `feedback_required`/`login_required`, token GraphQL tanpa
+cache, teks dipotong 200 char, tanpa pagination/dedup/pacing di kode.
+
+Perbaikan v2, enam poin:
+1. Template Python valid (`True/False/None`), dites import dari clone segar.
+2. Transport dipisah per konteks: Layer 1 web murni `curl_cffi` impersonate
+   Chrome (TLS/HTTP2), Layer 2 official API untuk write akun utama,
+   Layer 3 browser Chrome persisten untuk reply low-volume. Jalur write
+   mobile-API v1 (cookie web + UA Android) dipensiunkan.
+3. `fb_dtsg`/`lsd` di-cache 30 menit; cookie jar persisten mengikuti
+   rotasi `Set-Cookie`.
+4. Flag = exception (`FlaggedError`/`DocIdRotatedError`) + circuit
+   breaker SQLite 36 jam, termasuk saat radar yang kena flag.
+5. Teks utuh, cursor pagination (`end_cursor`), filter umur post +
+   buying intent + maks reply.
+6. Guardrail: dedup post/username cooldown 7 hari, jam aktif, jeda acak
+   yang dicek juga antar-run, spintax, rasio 3 normal : 1 link.
+
+Keputusan yang dipertahankan dari bukti live, bukan dari bundle:
+- `recent=0` default search (terbukti), bukan `recent=1`.
+- `keyword_search` tetap ada.
+- Template contoh tanpa klaim pemakaian palsu.
+- `--dry-run` benar-benar kering: tanpa search live, tanpa browser.
+- Browser reply wajib verifikasi terkirim, bukan return True buta.
+- Akun tumbal + proxy = opsi operator (env kosong default), bukan syarat.
+  Search read-only tidak memicu insiden 12 Dec; link di akun hari pertama
+  yang memicu. Official keyword search publik butuh App Review, jadi
+  Layer 1 tetap jalur discovery.

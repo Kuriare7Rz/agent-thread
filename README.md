@@ -1,167 +1,105 @@
-<div align="center">
+# agent-thread
 
-<h1>agent-thread</h1>
-<p><b>A cookie-based Threads client in one Python file.</b><br>
-Search, post, and reply on Threads with your own browser session — no official API, no dependencies.</p>
+Cookie-auth Threads automation in three layers: read-only discovery,
+official-API publishing, and low-volume browser replies — with anti-flag
+guardrails built in.
 
-<p>
-  <img alt="Python" src="https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white">
-  <img alt="dependencies" src="https://img.shields.io/badge/dependencies-none-success">
-  <img alt="auth" src="https://img.shields.io/badge/auth-browser%20cookies-blue">
-</p>
+No scraping farm required. One account works; a separate discovery
+account and proxies are optional operator choices.
 
-</div>
+## Architecture
 
----
-
-`agent-thread` drives Threads the way the web and mobile apps do:
-your own session cookies, the same internal endpoints, traffic shaped
-like a real client. It follows the [agentx](https://github.com/DezXBT/AgentX)
-pattern — hardcoded persisted-query ids with env overrides, a full
-browser envelope, and writes verified from the response body.
-
-> Use your own account. This is not Meta's official API — internal
-> endpoints rotate, and aggressive automation gets accounts flagged.
-> Read [Rate limits & safety](#-rate-limits--safety) before running any loop.
-
-## 🚀 Quick start
-
-```bash
-git clone https://github.com/Kuriare7Rz/agent-thread
-cd agent-thread
-
-cp cookies.env.example cookies.env   # fill in your cookies, see Auth below
-chmod 600 cookies.env
-
-python3 threads_client.py whoami
-python3 threads_client.py search "rekomendasi sandal"
-python3 threads_client.py post "hello threads"
-```
-
-## 🔑 Auth
-
-Log in to Threads in Chrome, open `threads.com`, then:
-
-1. Press **F12** → **Application** → **Storage → Cookies → https://www.threads.com**
-2. Copy these four cookies: `sessionid`, `csrftoken`, `ds_user_id`, `ig_did`
-3. Paste them into `cookies.env`
-
-`cookies.env` is gitignored. Never commit or share it — it is a full
-session credential for your account.
-
-## 🧩 Features
-
-Verified live, 12 Dec 2026:
-
-| Function | What it does | Route |
+| Layer | File | What it does |
 | --- | --- | --- |
-| `whoami()` | Your own profile | `GET instagram.com/api/v1/accounts/current_user/` |
-| `keyword_search(q)` | Search suggestions | GraphQL `useBarcelonaKeywordSearchGraphQLDataSourceQuery` |
-| `post_search(q)` + `extract_posts()` | Search posts | GraphQL `BarcelonaSearchResultsWWWQuery` |
-| `create_post(text)` | Post text | `POST i.instagram.com/api/v1/media/configure_text_only_post/` |
-| `reply(post_id, text, author_uid)` | Comment on a post | Same endpoint + reply fields |
+| 1. Radar | `threads_radar.py` | Keyword + post search via Threads web GraphQL, `curl_cffi` Chrome TLS/HTTP2 impersonation, cached `fb_dtsg`/`lsd`, persistent cookie jar |
+| 2. Official | `threads_official.py` | Publish posts and first-reply links via the official Meta Threads API (`graph.threads.com/v1.0`) |
+| 3. Browser | `threads_browser_reply.py` | Reply to other people's posts from a persistent, manually logged-in Chrome profile (Playwright/Patchright), with send verification |
+| — | `bot_runner.py` | Orchestrator: SQLite dedup, circuit breaker, active hours, random gaps, link ratio |
 
-## 💻 Usage
+`threads_client.py` is a compatibility shim. The v1 single-file client
+(and its mobile-API write path) is retired — see its docstring.
 
-CLI:
-
-```bash
-python3 threads_client.py whoami
-python3 threads_client.py keyword "rekomendasi sandal"
-python3 threads_client.py search "rekomendasi sandal"
-python3 threads_client.py post "hello threads"
-python3 threads_client.py reply <post_id> "nice one" <author_uid>
-```
-
-As a library:
-
-```python
-import threads_client as tc
-
-me = tc.whoami()
-print(me["username"])
-
-for post in tc.extract_posts(tc.post_search("rekomendasi tas")):
-    print(post["username"], post["reply_count"], post["text"])
-
-tc.create_post("hello threads")
-tc.reply(post_id, "ikut nyimak kak", author_uid)
-```
-
-## 🏛️ How it works
-
-**Two user-agents, kept stable.** Mobile API calls (profile, post,
-reply) use the Instagram Android app UA — a web UA is rejected with
-`useragent mismatch`. Web GraphQL (search) uses a desktop browser UA.
-Don't rotate UAs per request.
-
-**Search is web GraphQL with a full envelope.** Requests to
-`threads.com/graphql/query` carry `fb_dtsg` + `lsd` harvested from the
-`/search` page HTML, a computed `jazoest`, the Threads `x-ig-app-id`,
-and the operation's friendly name. Without the envelope you get an
-HTML shell, not data.
-
-**Operation names must be exact.** A wrong `fb_api_req_friendly_name`
-returns the generic error `1357054 "Your Request Couldn't be
-Processed"` even when the doc_id and variables are correct. The same
-search doc_id works as `BarcelonaSearchResultsWWWQuery` (the initial
-search-page query) and fails as `BarcelonaSearchResultsRefetchableQuery`.
-
-**Don't trim variables.** The post-search template carries all 89 keys,
-including every Relay pv var. Meta rejects missing variables — unlike X,
-which forgives missing feature flags.
-
-**doc_ids rotate.** They are Relay persisted-query ids and Meta rotates
-them. When a working operation starts returning `1357054`, harvest a
-fresh one: DevTools → Network → filter `graphql` → run a search → open
-the `query` request whose friendly name contains `SearchResults` →
-Payload → copy `doc_id` and `variables`. Override without editing code:
+## Quick start
 
 ```bash
-AGENT_THREAD_DOCID_POST_SEARCH=<new id> python3 threads_client.py search "tas"
+pip install -r requirements.txt
+playwright install chrome   # only if you use Layer 3
+
+cp .env.example .env        # fill in your own cookies / token
+cp campaigns.json.example campaigns.json
+
+python3 bot_runner.py run --config campaigns.json --dry-run   # no network
+python3 bot_runner.py login                                  # Layer 3, once
+python3 bot_runner.py run --config campaigns.json
+python3 bot_runner.py official-post --config campaigns.json
 ```
 
-**Writes are not GraphQL.** The Barcelona composer mutations live in
-lazy chunks that minimal cookies can't reach. The proven route is the
-mobile API's `configure_text_only_post` — same cookies, Android UA,
-Threads app id. A reply just adds `reply_id` / `is_reply` /
-`reply_to_author` to `text_post_app_info`, plus `replied_to_media_id`.
+### Layer 1 cookies
 
-**Verify writes from the body, not HTTP 200.** Meta can return 200 for
-a rejected operation. Check `media.id` in the response, and read the
-result back if in doubt.
+Log in at threads.com in Chrome, open DevTools → Application → Cookies →
+`https://www.threads.com`, copy `sessionid`, `csrftoken`, `ds_user_id`,
+`ig_did` into `.env` (`SESSIONID`, `CSRFTOKEN`, `DS_USER_ID`, `IG_DID`).
+Optional `BURNER_*` values override them if you run discovery on a
+separate account. Cookies are never printed.
 
-Dead ends, so you don't retry them: `/api/v1/text_feed/search/`,
-`fbsearch/text_app/*`, and `discover/search` are retired (404); mobile
-`users/search` and `feed/text_post_app_timeline` return `status: fail`
-with web cookies alone (they need request signing).
+### Layer 2 token
 
-More detail: [docs/LOGIC.md](docs/LOGIC.md).
+Create a Meta app and complete OAuth once. Required scopes:
+`threads_basic`, `threads_content_publish`, `threads_manage_replies`.
+Put `OFFICIAL_THREADS_USER_ID` and `OFFICIAL_THREADS_ACCESS_TOKEN` in
+`.env`. Note: public keyword search over other people's posts needs the
+`threads_keyword_search` permission to pass App Review — before that,
+official search only covers your own posts. That is what Layer 1 is for.
 
-## ⚠️ Rate limits & safety
+## How it works
 
-Proven the hard way, 12 Dec 2026: a day-one account (1 post + 1 plain
-comment) that posted a comment containing a link had its **session
-killed by Meta** (`login_required`, "You've Been Logged Out"), then
-took a temporary spam flag (`feedback_required`, "Try Again Later").
+- **Search** posts to `threads.com/graphql/query` with the full Meta
+  envelope (`fb_dtsg`, `lsd`, `jazoest`), cached for 30 minutes.
+  Operation name must be exact: `BarcelonaSearchResultsWWWQuery`.
+  A wrong name returns generic error `1357054` even with a correct
+  `doc_id`. Variables are the full 89-key template — Meta rejects
+  trimmed payloads. Default `recent=0` (proven live).
+- **`doc_id` rotates.** On `1357054`, harvest a fresh one from DevTools
+  Network (the `graphql/query` request while searching) and set
+  `AGENT_THREAD_DOCID_POST_SEARCH` / `AGENT_THREAD_DOCID_KEYWORD`.
+- **Flag detection is a hard stop.** `feedback_required`,
+  `login_required`, checkpoint/challenge, HTTP 401/403/429 raise
+  `FlaggedError`; the runner trips a 36-hour SQLite circuit breaker.
+- **Guardrails:** dedup by post and username (7-day cooldown), active
+  hours only, random 7–18 minute gaps (enforced across runs too),
+  max 8 replies/day, max 2 link replies/day, at least 3 normal replies
+  before 1 link reply.
 
-- Warm the account up first: everyday posts and contextual comments
-  without links, at a human pace, with gaps between actions.
-- Links — especially affiliate links — only after the account has history.
-- On 429 / checkpoint / `feedback_required`: **stop completely**, don't
-  retry. Let the account rest for hours, ideally a day.
-- Pace reads too (≥3 seconds apart). No bursts.
+## Anti-flag rules
 
-## 📁 Layout
+- Warm up new accounts 7–14 days with normal activity before any link.
+  Set `max_link_replies_per_day: 0` during warm-up. A link comment on a
+  day-one account killed a session in live testing — that is why these
+  defaults exist.
+- Do not paste raw affiliate shortlinks repeatedly. Link from your own
+  domain/bridge page, or put the link in the first reply of your own
+  post via Layer 2.
+- Vary text (spintax), keep human hours and random gaps, never reply to
+  the same user twice within 7 days.
+- When the breaker trips, wait it out. Do not retry around it.
+- Templates must not claim personal use you have not done. Use real
+  product data (price, sold count, rating) instead.
+
+## Layout
 
 ```
-threads_client.py     the client, one file, stdlib only
-cookies.env.example   cookie template (copy to cookies.env, never commit it)
-docs/LOGIC.md         the agentx patterns applied here, and why
+threads_radar.py          Layer 1 discovery/search
+threads_official.py       Layer 2 official API publish
+threads_browser_reply.py  Layer 3 browser reply
+bot_runner.py             orchestrator + guardrails
+threads_client.py         v1 compatibility shim
+campaigns.json.example    campaigns, limits, templates
+.env.example              cookies, token, optional burner/proxy
+docs/LOGIC.md             design notes
 ```
 
-## 📄 Disclaimer
+## Disclaimer
 
-Research/personal project. Not affiliated with Meta. Use your own
-account at your own risk — automation may violate the Threads/Instagram
-Terms of Service and can get your account restricted.
+Unofficial layers use internal endpoints that can change or break at any
+time, and automation can get accounts restricted. Use your own account,
+low volume, and the official API wherever it covers the job.
