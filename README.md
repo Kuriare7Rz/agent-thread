@@ -1,134 +1,167 @@
-# agent-thread
+<div align="center">
 
-Client Threads berbasis cookie sesi browser sendiri. Satu file Python,
-tanpa dependensi. Polanya meniru agentx (client X/Twitter cookie-based):
-hardcode id query + override env, envelope lengkap meniru browser,
-verifikasi write dari isi body.
+<h1>agent-thread</h1>
+<p><b>A cookie-based Threads client in one Python file.</b><br>
+Search, post, and reply on Threads with your own browser session — no official API, no dependencies.</p>
 
-> Pakai akun kamu sendiri. Ini bukan API resmi Meta — endpoint internal
-> bisa berubah/rotasi kapan saja, dan otomasi agresif bisa kena flag.
-> Baca bagian rate-limit di bawah sebelum jalanin loop apa pun.
+<p>
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white">
+  <img alt="dependencies" src="https://img.shields.io/badge/dependencies-none-success">
+  <img alt="auth" src="https://img.shields.io/badge/auth-browser%20cookies-blue">
+</p>
 
-## Fitur terbukti jalan (12 Dec 2026)
+</div>
 
-| Fungsi | Jalur |
-|---|---|
-| `whoami()` — profil akun sendiri | `GET instagram.com/api/v1/accounts/current_user/` |
-| `keyword_search(q)` — saran keyword | GraphQL `useBarcelonaKeywordSearchGraphQLDataSourceQuery` |
-| `post_search(q)` + `extract_posts()` — search postingan | GraphQL `BarcelonaSearchResultsWWWQuery` |
-| `create_post(text)` — post teks | `POST i.instagram.com/api/v1/media/configure_text_only_post/` |
-| `reply(post_id, text, author_uid)` — komen | endpoint sama + `reply_id` di `text_post_app_info` |
+---
 
-## Login: ambil cookie dari browser
+`agent-thread` drives Threads the way the web and mobile apps do:
+your own session cookies, the same internal endpoints, traffic shaped
+like a real client. It follows the [agentx](https://github.com/DezXBT/AgentX)
+pattern — hardcoded persisted-query ids with env overrides, a full
+browser envelope, and writes verified from the response body.
 
-1. Login akun Threads kamu di Chrome, buka `threads.com`
-2. Tekan F12 → tab **Application** → **Storage → Cookies → https://www.threads.com**
-3. Copy nilai cookie ini: `sessionid`, `csrftoken`, `ds_user_id`, `ig_did`
-4. Salin `cookies.env.example` jadi `cookies.env`, isi nilainya, kunci file-nya:
+> Use your own account. This is not Meta's official API — internal
+> endpoints rotate, and aggressive automation gets accounts flagged.
+> Read [Rate limits & safety](#-rate-limits--safety) before running any loop.
+
+## 🚀 Quick start
 
 ```bash
-cp cookies.env.example cookies.env
+git clone https://github.com/Kuriare7Rz/agent-thread
+cd agent-thread
+
+cp cookies.env.example cookies.env   # fill in your cookies, see Auth below
 chmod 600 cookies.env
+
+python3 threads_client.py whoami
+python3 threads_client.py search "rekomendasi sandal"
+python3 threads_client.py post "hello threads"
 ```
 
-`cookies.env` sudah di-gitignore. Jangan pernah commit atau sebar cookie —
-itu kredensial sesi penuh akun kamu.
+## 🔑 Auth
 
-## Contoh pakai
+Log in to Threads in Chrome, open `threads.com`, then:
+
+1. Press **F12** → **Application** → **Storage → Cookies → https://www.threads.com**
+2. Copy these four cookies: `sessionid`, `csrftoken`, `ds_user_id`, `ig_did`
+3. Paste them into `cookies.env`
+
+`cookies.env` is gitignored. Never commit or share it — it is a full
+session credential for your account.
+
+## 🧩 Features
+
+Verified live, 12 Dec 2026:
+
+| Function | What it does | Route |
+| --- | --- | --- |
+| `whoami()` | Your own profile | `GET instagram.com/api/v1/accounts/current_user/` |
+| `keyword_search(q)` | Search suggestions | GraphQL `useBarcelonaKeywordSearchGraphQLDataSourceQuery` |
+| `post_search(q)` + `extract_posts()` | Search posts | GraphQL `BarcelonaSearchResultsWWWQuery` |
+| `create_post(text)` | Post text | `POST i.instagram.com/api/v1/media/configure_text_only_post/` |
+| `reply(post_id, text, author_uid)` | Comment on a post | Same endpoint + reply fields |
+
+## 💻 Usage
+
+CLI:
 
 ```bash
 python3 threads_client.py whoami
 python3 threads_client.py keyword "rekomendasi sandal"
 python3 threads_client.py search "rekomendasi sandal"
-python3 threads_client.py post "halo threads"
-python3 threads_client.py reply <post_id> "ikut nyimak kak" <author_uid>
+python3 threads_client.py post "hello threads"
+python3 threads_client.py reply <post_id> "nice one" <author_uid>
 ```
 
-Atau sebagai library:
+As a library:
 
 ```python
 import threads_client as tc
-posts = tc.extract_posts(tc.post_search("rekomendasi tas"))
-for p in posts:
-    print(p["username"], p["reply_count"], p["text"])
+
+me = tc.whoami()
+print(me["username"])
+
+for post in tc.extract_posts(tc.post_search("rekomendasi tas")):
+    print(post["username"], post["reply_count"], post["text"])
+
+tc.create_post("hello threads")
+tc.reply(post_id, "ikut nyimak kak", author_uid)
 ```
 
-## Logic kunci (yang bikin ini jalan)
+## 🏛️ How it works
 
-**Dua konteks user-agent, masing-masing tetap.**
-Mobile API (whoami/post/reply) pakai UA aplikasi Instagram Android —
-UA web ditolak `useragent mismatch`. GraphQL web (search) pakai UA
-browser desktop. Jangan ganti-ganti UA per request.
+**Two user-agents, kept stable.** Mobile API calls (profile, post,
+reply) use the Instagram Android app UA — a web UA is rejected with
+`useragent mismatch`. Web GraphQL (search) uses a desktop browser UA.
+Don't rotate UAs per request.
 
-**Search = GraphQL web + envelope lengkap.**
-POST ke `threads.com/graphql/query` wajib bawa `fb_dtsg` + `lsd`
-(di-harvest dari HTML halaman `/search`), `jazoest` (dihitung dari
-fb_dtsg), `x-ig-app-id` Threads, dan header friendly-name. Tanpa
-envelope, responsnya HTML shell, bukan data.
+**Search is web GraphQL with a full envelope.** Requests to
+`threads.com/graphql/query` carry `fb_dtsg` + `lsd` harvested from the
+`/search` page HTML, a computed `jazoest`, the Threads `x-ig-app-id`,
+and the operation's friendly name. Without the envelope you get an
+HTML shell, not data.
 
-**Nama operasi harus persis.**
-`fb_api_req_friendly_name` yang salah = error generik
-`1357054 "Your Request Couldn't be Processed"`, walau doc_id dan
-variables benar. Contoh nyata: doc_id search yang sama jalan sebagai
-`BarcelonaSearchResultsWWWQuery` (query initial halaman search) dan
-ditolak sebagai `BarcelonaSearchResultsRefetchableQuery`.
+**Operation names must be exact.** A wrong `fb_api_req_friendly_name`
+returns the generic error `1357054 "Your Request Couldn't be
+Processed"` even when the doc_id and variables are correct. The same
+search doc_id works as `BarcelonaSearchResultsWWWQuery` (the initial
+search-page query) and fails as `BarcelonaSearchResultsRefetchableQuery`.
 
-**Variables jangan dipangkas.**
-Template post-search berisi 89 keys termasuk semua relay pv vars.
-Meta menolak variables yang kurang — beda dengan X yang memaafkan
-feature flag hilang.
+**Don't trim variables.** The post-search template carries all 89 keys,
+including every Relay pv var. Meta rejects missing variables — unlike X,
+which forgives missing feature flags.
 
-**doc_id rotasi.**
-doc_id adalah persisted query id Relay; Meta merotasinya berkala.
-Kalau operasi yang tadinya jalan mulai balas 1357054, harvest ulang:
-DevTools → Network → filter `graphql` → lakukan search → klik request
-`query` yang friendly name-nya mengandung `SearchResults` → tab Payload
-→ ambil `doc_id` + `variables` (klik kanan baris variables → Copy value).
-Override tanpa edit kode: `AGENT_THREAD_DOCID_POST_SEARCH=<id baru>`.
-Alternatif: grep bundle JS Threads, modul `<Op>_threadsRelayOperation`
-mengekspor string doc_id-nya.
+**doc_ids rotate.** They are Relay persisted-query ids and Meta rotates
+them. When a working operation starts returning `1357054`, harvest a
+fresh one: DevTools → Network → filter `graphql` → run a search → open
+the `query` request whose friendly name contains `SearchResults` →
+Payload → copy `doc_id` and `variables`. Override without editing code:
 
-**Write bukan GraphQL.**
-Mutation composer Barcelona ada di chunk lazy yang sulit dijangkau
-cookie minimal. Jalur yang terbukti: mobile API
-`configure_text_only_post` — cookie sama, UA Android, app-id Threads.
-Reply cukup menambah `reply_id`/`is_reply`/`reply_to_author` di
-`text_post_app_info` + `replied_to_media_id`.
+```bash
+AGENT_THREAD_DOCID_POST_SEARCH=<new id> python3 threads_client.py search "tas"
+```
 
-**Verifikasi write dari body, bukan HTTP 200.**
-GraphQL/Meta bisa balas 200 untuk operasi yang ditolak. Cek `media.id`
-di body respons, dan baca ulang hasilnya kalau ragu.
+**Writes are not GraphQL.** The Barcelona composer mutations live in
+lazy chunks that minimal cookies can't reach. The proven route is the
+mobile API's `configure_text_only_post` — same cookies, Android UA,
+Threads app id. A reply just adds `reply_id` / `is_reply` /
+`reply_to_author` to `text_post_app_info`, plus `replied_to_media_id`.
 
-## Rate-limit: pelajaran mahal
+**Verify writes from the body, not HTTP 200.** Meta can return 200 for
+a rejected operation. Check `media.id` in the response, and read the
+result back if in doubt.
 
-Terbukti 12 Dec 2026: akun hari pertama (1 post + 1 komen tanpa link)
-yang komen berisi link langsung **sesinya dimatikan Meta**
-(`login_required`, "You've Been Logged Out"), lalu akun kena spam flag
-sementara (`feedback_required`, "Try Again Later").
+Dead ends, so you don't retry them: `/api/v1/text_feed/search/`,
+`fbsearch/text_app/*`, and `discover/search` are retired (404); mobile
+`users/search` and `feed/text_post_app_timeline` return `status: fail`
+with web cookies alone (they need request signing).
 
-- Panaskan akun dulu: postingan keseharian + komen kontekstual tanpa
-  link, ritme manusiawi, jeda antar aksi.
-- Link (apalagi affiliate) hanya setelah akun punya riwayat.
-- Kena 429/checkpoint/feedback_required = **berhenti total**, jangan
-  retry. Diamkan akun beberapa jam sampai sehari.
-- Request read juga dijeda (≥3 detik), jangan burst.
+More detail: [docs/LOGIC.md](docs/LOGIC.md).
 
-## Yang sudah mati / tidak jalan
+## ⚠️ Rate limits & safety
 
-- `/api/v1/text_feed/search/` — 404, endpoint pensiun.
-- `fbsearch/text_app/*`, `discover/search` — 404.
-- Mobile API `users/search`, `feed/text_post_app_timeline` dengan
-  cookie web saja — 200 tapi `status: fail` (butuh signing/Bearer).
-- Bootloader endpoint untuk chunk lazy — ditolak dengan cookie minimal.
+Proven the hard way, 12 Dec 2026: a day-one account (1 post + 1 plain
+comment) that posted a comment containing a link had its **session
+killed by Meta** (`login_required`, "You've Been Logged Out"), then
+took a temporary spam flag (`feedback_required`, "Try Again Later").
 
-## Struktur
+- Warm the account up first: everyday posts and contextual comments
+  without links, at a human pace, with gaps between actions.
+- Links — especially affiliate links — only after the account has history.
+- On 429 / checkpoint / `feedback_required`: **stop completely**, don't
+  retry. Let the account rest for hours, ideally a day.
+- Pace reads too (≥3 seconds apart). No bursts.
 
-- `threads_client.py` — client-nya, satu file
-- `cookies.env.example` — template cookie (isi sendiri, jangan commit hasil isinya)
-- `docs/LOGIC.md` — pola agentx yang di-apply ke Threads, dan kenapa
+## 📁 Layout
 
-## Disclaimer
+```
+threads_client.py     the client, one file, stdlib only
+cookies.env.example   cookie template (copy to cookies.env, never commit it)
+docs/LOGIC.md         the agentx patterns applied here, and why
+```
 
-Proyek riset/pribadi. Tidak berafiliasi dengan Meta. Gunakan dengan
-akun sendiri dan tanggung jawab sendiri; otomasi bisa melanggar ToS
-Threads/Instagram dan berujung pembatasan akun.
+## 📄 Disclaimer
+
+Research/personal project. Not affiliated with Meta. Use your own
+account at your own risk — automation may violate the Threads/Instagram
+Terms of Service and can get your account restricted.
