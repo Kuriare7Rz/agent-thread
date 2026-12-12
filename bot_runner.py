@@ -169,6 +169,17 @@ def run_cycle(config_path: str, dry_run: bool = False) -> None:
     with open(config_path, encoding="utf-8") as f:
         cfg = json.load(f)
 
+    if dry_run:
+        # Dry-run murni: validasi config + render template saja.
+        # Tanpa search live, tanpa launch browser, tanpa sentuh akun.
+        for camp in cfg["campaigns"]:
+            for q in camp["search_queries"]:
+                print(f"[DRY-RUN] query={q!r} campaign={camp['name']}")
+            for tmpl in camp["normal_reply_templates"] + camp["affiliate_reply_templates"]:
+                print(f"[DRY-RUN] template -> {render_spintax(tmpl)}")
+        print("[DRY-RUN] selesai, tidak ada request/network/browser.")
+        return
+
     store = StateStore(cfg.get("db_path", DB_PATH))
     locked, lock_msg = store.is_locked()
     if locked:
@@ -186,17 +197,6 @@ def run_cycle(config_path: str, dry_run: bool = False) -> None:
     today_links = store.count_today(only_links=True)
     if today_total >= limits["max_replies_per_day"]:
         print(f"[SKIP] Kuota harian tercapai ({today_total}/{limits['max_replies_per_day']}).")
-        return
-
-    if dry_run:
-        # Dry-run murni: validasi config + render template saja.
-        # Tanpa search live, tanpa launch browser, tanpa sentuh akun.
-        for camp in cfg["campaigns"]:
-            for q in camp["search_queries"]:
-                print(f"[DRY-RUN] query={q!r} campaign={camp['name']}")
-            for tmpl in camp["normal_reply_templates"] + camp["affiliate_reply_templates"]:
-                print(f"[DRY-RUN] template -> {render_spintax(tmpl)}")
-        print("[DRY-RUN] selesai, tidak ada request/network/browser.")
         return
 
     # Jeda minimum juga antar-cycle (cron berdekatan tidak boleh menembus).
