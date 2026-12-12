@@ -97,14 +97,14 @@ class StateStore:
             dt.datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
         )
         if only_links:
-            q = "SELECT COUNT(*) FROM actions WHERE created_at >= ? AND has_link = 1"
+            q = "SELECT COUNT(*) FROM actions WHERE created_at >= ? AND has_link = 1 AND action_type = 'reply'"
         else:
-            q = "SELECT COUNT(*) FROM actions WHERE created_at >= ?"
+            q = "SELECT COUNT(*) FROM actions WHERE created_at >= ? AND action_type = 'reply'"
         return int(self.conn.execute(q, (start_of_day,)).fetchone()[0])
 
     def normals_since_last_link(self) -> int:
         rows = self.conn.execute(
-            "SELECT has_link FROM actions ORDER BY id DESC LIMIT 20"
+            "SELECT has_link FROM actions WHERE action_type = 'reply' ORDER BY id DESC LIMIT 20"
         ).fetchall()
         count = 0
         for (has_link,) in rows:
@@ -114,7 +114,7 @@ class StateStore:
         return count
 
     def last_action_at(self) -> int:
-        row = self.conn.execute("SELECT MAX(created_at) FROM actions").fetchone()
+        row = self.conn.execute("SELECT MAX(created_at) FROM actions WHERE action_type = 'reply'").fetchone()
         return int(row[0] or 0)
 
     def record_action(
@@ -150,6 +150,10 @@ def filter_candidate(post: ThreadPost, cfg: dict[str, Any], store: StateStore) -
     intent_words = [w.lower() for w in cfg.get("intent_keywords", [])]
     blacklist_users = {u.lower() for u in cfg.get("blacklist_usernames", [])}
 
+    if not post.code:
+        # Tanpa code, URL jatuh ke halaman profil — browser bisa
+        # mengklik Reply di post acak. Tolak kandidatnya.
+        return False
     if post.username.lower() in blacklist_users:
         return False
     if post.taken_at and (now - post.taken_at) > max_age_sec:
@@ -323,7 +327,20 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.mode == "login":
-        BrowserThreadsReplier().login_interactive()
+        # Pakai profile_dir + proxy yang sama dengan mode run, supaya
+        # sesi login tersimpan di folder/IP yang benar.
+        cfg: dict[str, Any] = {}
+        try:
+            with open(args.config, encoding="utf-8") as f:
+                cfg = json.load(f)
+        except (OSError, json.JSONDecodeError):
+            pass
+        env_path = cfg.get("env_path", ".env")
+        BrowserThreadsReplier(
+            profile_dir=cfg.get("browser_profile_dir", "./chrome_profile_main"),
+            headless=False,
+            proxy=load_env_file(env_path).get("MAIN_PROXY") or None,
+        ).login_interactive()
     elif args.mode == "run":
         run_cycle(args.config, dry_run=args.dry_run)
     elif args.mode == "official-post":

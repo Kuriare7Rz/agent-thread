@@ -17,6 +17,8 @@ from typing import Any, Optional
 
 from curl_cffi import requests as cffi_requests
 
+from env_utils import load_env_file  # re-export untuk kompatibilitas
+
 THREADS_APP_ID = "238260118697367"
 DEFAULT_IMPERSONATE = os.environ.get("THREADS_IMPERSONATE", "chrome136")
 KEYWORD_SEARCH_DOC_ID = os.environ.get("AGENT_THREAD_DOCID_KEYWORD", "27714610818198822")
@@ -151,21 +153,6 @@ class ThreadPost:
             return f"https://www.threads.com/@{self.username}/post/{self.code}"
         return f"https://www.threads.com/@{self.username}"
 
-
-def load_env_file(path: str) -> dict[str, str]:
-    env: dict[str, str] = {}
-    if not os.path.exists(path):
-        return env
-    with open(path, encoding="utf-8") as f:
-        for raw in f:
-            line = raw.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            if line.startswith("export "):
-                line = line[7:].strip()
-            k, v = line.split("=", 1)
-            env[k.strip()] = v.strip().strip('"').strip("'")
-    return env
 
 
 def _strip_json_prefix(body: str) -> str:

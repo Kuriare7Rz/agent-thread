@@ -23,7 +23,7 @@ import urllib.parse
 import urllib.request
 from typing import Any, Optional
 
-from threads_radar import load_env_file
+from env_utils import load_env_file
 
 GRAPH_BASE = "https://graph.threads.com/v1.0"
 

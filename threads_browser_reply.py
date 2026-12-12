@@ -116,9 +116,15 @@ class BrowserThreadsReplier:
                 composer = page.locator(
                     'div[role="textbox"][contenteditable="true"]'
                 )
-                composer_gone = composer.count() == 0 or not (
-                    composer.first.inner_text() or ""
-                ).strip()
+                try:
+                    composer_gone = composer.count() == 0 or not (
+                        composer.first.inner_text(timeout=3000) or ""
+                    ).strip()
+                except Exception:
+                    # Composer detach di tengah cek = sudah tertutup
+                    # setelah kirim. Anggap gone, jangan timeout 30 detik
+                    # lalu gagal catat (risiko double-reply).
+                    composer_gone = True
                 if probe and probe in body_text:
                     return True
                 if composer_gone:

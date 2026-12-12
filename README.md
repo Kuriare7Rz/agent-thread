@@ -92,6 +92,7 @@ threads_radar.py          Layer 1 discovery/search
 threads_official.py       Layer 2 official API publish
 threads_browser_reply.py  Layer 3 browser reply
 bot_runner.py             orchestrator + guardrails
+env_utils.py              .env loader (stdlib, no curl_cffi needed for Layer 2)
 threads_client.py         v1 compatibility shim
 campaigns.json.example    campaigns, limits, templates
 .env.example              cookies, token, optional burner/proxy
